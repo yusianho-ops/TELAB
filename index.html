@@ -160,6 +160,7 @@
         .status-btn.paid.active { background: var(--green); }
         .status-btn.unpaid.active { background: #666; color: white; border: 1px solid #888; }
         .status-btn.adv.active { background: var(--orange); }
+        .status-btn.partial.active { background: var(--yellow); }
 
         #advancement-alert { background: rgba(242, 139, 130, 0.2); border: 1px solid var(--red); color: var(--red); padding: 12px; margin-bottom: 20px; border-radius: 8px; display: none; font-weight: bold; text-align: center; }
 
@@ -320,7 +321,7 @@
                                 <option value="0.3">30%</option>
                             </select>
                         </div>
-                        <div id="d-eng-sup-val" style="color:#aaa; font-size:0.9rem;">$0</div>
+                        <input type="text" id="d-eng-sup-val" class="detail-input" placeholder="自動計算" title="可手動輸入金額，清空回到百分比自動計算" style="width:120px; text-align:right; padding:6px 8px; font-size:0.9rem; color:#aaa;" onfocus="toNum(this)" onchange="updateSupervisionManual(this.value)" onblur="if(this.value.trim())toCur(this)">
                     </div>
                     <div class="tax-toggle-row">
                         <div style="display:flex; align-items:center;">
@@ -532,13 +533,15 @@
             const isTax = p.taxEnabled === true;
             
             const contractSum = base + variable;
-            const supFee = isSup ? Math.round(contractSum * supRate) : 0;
+            const supManual = (p.supervisionFeeManual !== undefined && p.supervisionFeeManual !== null) ? (parseInt(p.supervisionFeeManual) || 0) : null;
+            const supFee = isSup ? (supManual !== null ? supManual : Math.round(contractSum * supRate)) : 0;
             const sumForTax = contractSum + supFee;
             const tax = isTax ? Math.round(sumForTax * 0.05) : 0;
             const total = sumForTax + tax;
 
             if(document.getElementById('d-eng-total')) {
-                document.getElementById('d-eng-sup-val').innerText = isSup ? '$' + formatNumber(supFee) : '$0';
+                const supInput = document.getElementById('d-eng-sup-val');
+                if (supInput && document.activeElement !== supInput) { supInput.value = isSup ? formatNumber(supFee) : ''; supInput.style.color = (supManual !== null) ? 'var(--yellow)' : '#aaa'; }
                 document.getElementById('d-eng-tax-val').innerText = isTax ? '$' + formatNumber(tax) : '$0';
                 document.getElementById('d-eng-total').innerText = '$' + formatNumber(total);
             }
@@ -562,8 +565,18 @@
         function changeSupervisionRate(val) {
             const p = engProjects.find(x => x.id === currentId);
             p.supervisionRate = parseFloat(val);
+            p.supervisionFeeManual = null;
             calculateTotalEng(p);
-            updateCloud("eng_projects", currentId, { supervisionRate: p.supervisionRate });
+            updateCloud("eng_projects", currentId, { supervisionRate: p.supervisionRate, supervisionFeeManual: null });
+        }
+
+        function updateSupervisionManual(val) {
+            const p = engProjects.find(x => x.id === currentId);
+            if (!p) return;
+            const manual = (val && val.trim() !== '') ? parseCurrency(val) : null;
+            p.supervisionFeeManual = manual;
+            calculateTotalEng(p);
+            updateCloud("eng_projects", currentId, { supervisionFeeManual: manual });
         }
 
         function toggleEditMode() {
@@ -739,10 +752,14 @@
                     if (type === 'engineering' || type === 'warranty') {
                         const costVal = parseInt(sData.cost) || 0;
                         const stageTax = sData.taxEnabled ? Math.round(costVal * 0.05) : 0;
+                        const dueVal = costVal + stageTax;
+                        const displayCost = sData.taxEnabled ? dueVal : costVal;
+                        const paidVal = (sData.paidAmount !== undefined && sData.paidAmount !== null) ? (parseInt(sData.paidAmount) || 0) : ((sData.paymentStatus === 'paid' || sData.paymentStatus === 'adv') ? dueVal : 0);
+                        const remainVal = Math.max(dueVal - paidVal, 0);
                         details += `
                         <div style="display:flex; gap:10px; margin-bottom:8px;">
                             <input type="text" class="detail-input" placeholder="廠商" value="${safe(sData.vendor || '')}" style="flex:1; font-size:0.9rem; padding:8px;" onchange="updateStageField('${sid}','vendor',this.value)">
-                            <input type="text" class="detail-input" placeholder="發包成本" value="${formatNumber(sData.cost || '')}" style="flex:1; font-size:0.9rem; padding:8px; color:#ffccbc;" onfocus="toNum(this)" oninput="updateStageField('${sid}','cost',this.value)" onblur="toCur(this)">
+                            <input type="text" class="detail-input" id="stage-cost-${sid}" placeholder="發包成本" value="${displayCost ? formatNumber(displayCost) : ''}" style="flex:1; font-size:0.9rem; padding:8px; color:#ffccbc;" onfocus="toNum(this)" oninput="updateStageField('${sid}','cost',this.value)" onblur="toCur(this)">
                         </div>
                         <div class="stage-control-row">
                             <div style="display:flex; align-items:center;">
@@ -750,13 +767,19 @@
                                     <input type="checkbox" ${sData.taxEnabled?'checked':''} onchange="updateStageField('${sid}','taxEnabled',this.checked)">
                                     <span class="slider"></span>
                                 </label>
-                                <span style="font-size:0.8rem; color:#aaa;" id="stage-tax-val-${sid}">含稅 ${stageTax>0 ? '($'+formatNumber(stageTax)+')' : ''}</span>
+                                <span style="font-size:0.8rem; color:#aaa;" id="stage-tax-val-${sid}">含稅 ${stageTax>0 ? '(未稅 $'+formatNumber(costVal)+'／稅 $'+formatNumber(stageTax)+')' : ''}</span>
                             </div>
                             <div style="display:flex; gap:5px;">
-                                <button class="status-btn unpaid ${sData.paymentStatus!=='paid'&&sData.paymentStatus!=='adv'?'active':''}" onclick="updateStageField('${sid}','paymentStatus','unpaid')">未付</button>
+                                <button class="status-btn unpaid ${sData.paymentStatus!=='paid'&&sData.paymentStatus!=='adv'&&sData.paymentStatus!=='partial'?'active':''}" onclick="updateStageField('${sid}','paymentStatus','unpaid')">未付</button>
+                                <button class="status-btn partial ${sData.paymentStatus==='partial'?'active':''}" onclick="updateStageField('${sid}','paymentStatus','partial')">部分</button>
                                 <button class="status-btn paid ${sData.paymentStatus==='paid'?'active':''}" onclick="updateStageField('${sid}','paymentStatus','paid')">已付</button>
                                 <button class="status-btn adv ${sData.paymentStatus==='adv'?'active':''}" onclick="updateStageField('${sid}','paymentStatus','adv')">代墊</button>
                             </div>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+                            <span style="font-size:0.8rem; color:#aaa; flex-shrink:0;">已付</span>
+                            <input type="text" class="detail-input" placeholder="已付金額" value="${paidVal ? formatNumber(paidVal) : ''}" style="flex:1; min-width:0; font-size:0.9rem; padding:6px 8px; color:var(--green);" onfocus="toNum(this)" onchange="updateStageField('${sid}','paidAmount',this.value)" onblur="if(this.value.trim())toCur(this)">
+                            <span style="font-size:0.85rem; color:${remainVal>0?'var(--orange)':'#aaa'}; flex-shrink:0;" id="stage-remain-${sid}">剩餘 $${formatNumber(remainVal)}</span>
                         </div>`;
                     }
                     details += `<div class="date-row"><div class="date-group"><div class="date-label">開始</div><input type="date" class="mini-date" value="${sData.start}" onchange="updateStageField('${sid}','start',this.value); if(this.value && this.showPicker) this.closest('.date-row').querySelectorAll('input[type=date]')[1].showPicker();" placeholder="YYYY/MM/DD"></div><div class="date-group"><div class="date-label">完成</div><input type="date" class="mini-date" value="${sData.end}" onchange="updateStageField('${sid}','end',this.value)" placeholder="YYYY/MM/DD"></div></div></div>`;
@@ -865,7 +888,7 @@
                 if (groupList.length === 0) { contentDiv.innerHTML = '<div style="padding:20px; text-align:center; color:#666; font-size:0.9rem;">無項目</div>'; } else {
                     groupList.forEach(p => {
                         let totalVal = 0;
-                        if(currentPaymentTab === 'design') { const price = parseInt(p.designPrice) || 0; const tax = (p.taxEnabled === true) ? Math.round(price * 0.05) : 0; totalVal = price + tax; } else { const base = parseInt(p.engBasePrice) || 0; const vary = parseInt(p.engVarPrice) || 0; const isSup = p.supervisionEnabled === true; const supRate = p.supervisionRate || 0.05; const supFee = isSup ? Math.round((base + vary) * supRate) : 0; const sumForTax = base + vary + supFee; const tax = (p.taxEnabled === true) ? Math.round(sumForTax * 0.05) : 0; totalVal = sumForTax + tax; }
+                        if(currentPaymentTab === 'design') { const price = parseInt(p.designPrice) || 0; const tax = (p.taxEnabled === true) ? Math.round(price * 0.05) : 0; totalVal = price + tax; } else { const base = parseInt(p.engBasePrice) || 0; const vary = parseInt(p.engVarPrice) || 0; const isSup = p.supervisionEnabled === true; const supRate = p.supervisionRate || 0.05; const supManual = (p.supervisionFeeManual !== undefined && p.supervisionFeeManual !== null) ? (parseInt(p.supervisionFeeManual) || 0) : null; const supFee = isSup ? (supManual !== null ? supManual : Math.round((base + vary) * supRate)) : 0; const sumForTax = base + vary + supFee; const tax = (p.taxEnabled === true) ? Math.round(sumForTax * 0.05) : 0; totalVal = sumForTax + tax; }
                         let profitHtml = ''; if (currentPaymentTab === 'engineering') { let totalCost = 0; Object.values(p.stages || {}).forEach(s => { if (s && s.enabled && s.cost) { let c = parseInt(s.cost || 0); if (s.taxEnabled) c += Math.round(c * 0.05); totalCost += c; } }); const profit = totalVal - totalCost; const profitClass = profit >= 0 ? 'profit-positive' : 'profit-negative'; profitHtml = `<div class="profit-box"><div class="profit-title">財務損益表 (內部)</div><div class="profit-row"><span>合約+追加+監工+稅金</span> <span>$${formatNumber(totalVal)}</span></div><div class="profit-row"><span>發包總支 (含稅)</span> <span>$${formatNumber(totalCost)}</span></div><div class="profit-final"><span>預估毛利</span> <span class="${profitClass}">$${formatNumber(profit)}</span></div></div>`; } 
                         let paymentsHtml = ''; (p.payments || []).forEach((pay, idx) => { let amountDisplay = '待計算'; if (totalVal > 0) { if (pay.ratio) amountDisplay = formatNumber(Math.round(totalVal * pay.ratio)); else if (pay.amount) amountDisplay = formatNumber(pay.amount); } let linkedStageName = ''; if (currentPaymentTab === 'engineering' && pay.linkedStage) { let sName = STAGES_ENG_DEF[pay.linkedStage] || (p.stages[pay.linkedStage]?.name) || "未知"; linkedStageName = `<div style="font-size:0.8rem; color:var(--text-secondary)">連結：${safe(sName)}</div>`; } paymentsHtml += `<div class="payment-row"><div class="pay-col-check"><div class="custom-checkbox ${pay.done ? 'checked' : ''}" style="border-color:var(--teal)" onclick="togglePayment('${p.id}', ${idx}, '${currentPaymentTab}')"></div></div><div class="pay-col-name"><div style="font-weight:bold;">${safe(pay.name)}</div>${linkedStageName}</div><div class="pay-col-info"><div style="color:var(--yellow); font-weight:bold;">$${amountDisplay}</div><div class="pay-date-input">${formatDate(pay.date)}</div></div></div>`; }); 
                         const card = document.createElement('div'); card.className = 'payment-card'; const autoDone = p.payments && p.payments.length > 0 && p.payments.every(pay => pay.done); const isDone = (p.manualPaymentDone !== undefined) ? p.manualPaymentDone : autoDone; card.innerHTML = `<div class="payment-title-row"><div class="payment-title">${safe(p.name)} <span style="font-size:0.8rem; font-weight:normal; color:#888;">(${safe(p.client||'')})</span></div><button class="btn-manual-move" onclick="toggleManualPaymentDone('${p.id}', '${currentPaymentTab}')">${isDone ? '移回未收款' : '移入已收款'}</button></div><div class="payment-amount">總額：$${formatNumber(totalVal)}</div>${profitHtml}${paymentsHtml}`; contentDiv.appendChild(card);
@@ -1057,36 +1080,72 @@
             renderProjectSOP(p);
         }
 
-        async function updateStageField(sid, f, v) { 
-            const collection = (currentType === 'design') ? "design_projects" : "eng_projects"; 
-            const val = (f === 'cost') ? parseCurrency(v) : v; 
-            const list = (currentType === 'design') ? designProjects : engProjects; 
-            const p = list.find(x => x.id === currentId); 
-            if(p) { 
-                if (!p.stages) p.stages = {};
-                if (!p.stages[sid]) {
-                    const defaultEnabled = currentType === 'design' ? true : (['es_sign','es1','es2','es3'].includes(sid));
-                    p.stages[sid] = { done: false, start: '', end: '', vendor: '', cost: '', enabled: defaultEnabled };
+        function stageDueAmount(st) {
+            const c = parseInt(st.cost) || 0;
+            return c + (st.taxEnabled ? Math.round(c * 0.05) : 0);
+        }
+
+        async function updateStageField(sid, f, v) {
+            const collection = (currentType === 'design') ? "design_projects" : "eng_projects";
+            const list = (currentType === 'design') ? designProjects : engProjects;
+            const p = list.find(x => x.id === currentId);
+            if (!p) return;
+            if (!p.stages) p.stages = {};
+            if (!p.stages[sid]) {
+                const defaultEnabled = currentType === 'design' ? true : (['es_sign','es1','es2','es3'].includes(sid));
+                p.stages[sid] = { done: false, start: '', end: '', vendor: '', cost: '', enabled: defaultEnabled };
+            }
+            const st = p.stages[sid];
+            const updates = {};
+            if (f === 'cost') {
+                const entered = parseCurrency(v);
+                st.cost = st.taxEnabled ? Math.round(entered / 1.05) : entered;
+                updates[`stages.${sid}.cost`] = st.cost;
+            } else if (f === 'paidAmount') {
+                const paid = parseCurrency(v);
+                st.paidAmount = paid;
+                updates[`stages.${sid}.paidAmount`] = paid;
+                if (st.paymentStatus !== 'adv') {
+                    const due = stageDueAmount(st);
+                    st.paymentStatus = paid <= 0 ? 'unpaid' : ((due > 0 && paid >= due) ? 'paid' : 'partial');
+                    updates[`stages.${sid}.paymentStatus`] = st.paymentStatus;
                 }
-                p.stages[sid][f] = val; 
-            } 
-            const updateKey = `stages.${sid}.${f}`; 
-            await updateCloud(collection, currentId, { [updateKey]: val }); 
-            if(f === 'cost' || f === 'taxEnabled' || f === 'paymentStatus') { 
-                if (currentType === 'engineering' || currentType === 'warranty') calculateTotalEng(p); 
-                if (f === 'cost' || f === 'taxEnabled') { 
-                    const span = document.getElementById(`stage-tax-val-${sid}`); 
-                    if(span) { 
-                        const costVal = parseInt(p.stages[sid].cost) || 0; 
-                        const stageTax = (p.stages[sid].taxEnabled) ? Math.round(costVal * 0.05) : 0; 
-                        span.innerText = `含稅 ${stageTax>0 ? '($'+formatNumber(stageTax)+')' : ''}`; 
-                    } 
-                } 
-                if (f === 'paymentStatus') { 
-                    renderStages(p, currentType); 
-                    checkAdvancementAlert(p); 
-                } 
-            } 
+            } else if (f === 'paymentStatus') {
+                st.paymentStatus = v;
+                updates[`stages.${sid}.paymentStatus`] = v;
+                if (v === 'unpaid') st.paidAmount = 0;
+                else if (v === 'paid' || v === 'adv') st.paidAmount = stageDueAmount(st);
+                if (v !== 'partial') updates[`stages.${sid}.paidAmount`] = st.paidAmount || 0;
+            } else {
+                st[f] = v;
+                updates[`stages.${sid}.${f}`] = v;
+            }
+            await updateCloud(collection, currentId, updates);
+            if (f === 'cost' || f === 'taxEnabled' || f === 'paymentStatus' || f === 'paidAmount') {
+                if (currentType === 'engineering' || currentType === 'warranty') calculateTotalEng(p);
+                if (f === 'cost' || f === 'taxEnabled') {
+                    const costVal = parseInt(st.cost) || 0;
+                    const stageTax = st.taxEnabled ? Math.round(costVal * 0.05) : 0;
+                    const span = document.getElementById(`stage-tax-val-${sid}`);
+                    if (span) span.innerText = `含稅 ${stageTax > 0 ? '(未稅 $' + formatNumber(costVal) + '／稅 $' + formatNumber(stageTax) + ')' : ''}`;
+                    const remainSpan = document.getElementById(`stage-remain-${sid}`);
+                    if (remainSpan) {
+                        const due = costVal + stageTax;
+                        const paid = (st.paidAmount !== undefined && st.paidAmount !== null) ? (parseInt(st.paidAmount) || 0) : ((st.paymentStatus === 'paid' || st.paymentStatus === 'adv') ? due : 0);
+                        const remain = Math.max(due - paid, 0);
+                        remainSpan.innerText = `剩餘 $${formatNumber(remain)}`;
+                        remainSpan.style.color = remain > 0 ? 'var(--orange)' : '#aaa';
+                    }
+                    if (f === 'taxEnabled') {
+                        const costInput = document.getElementById(`stage-cost-${sid}`);
+                        if (costInput) { const disp = st.taxEnabled ? costVal + stageTax : costVal; costInput.value = disp ? formatNumber(disp) : ''; }
+                    }
+                }
+                if (f === 'paymentStatus' || f === 'paidAmount') {
+                    renderStages(p, currentType);
+                    if (f === 'paymentStatus') checkAdvancementAlert(p);
+                }
+            }
         }
 
         async function addLog(){ 
