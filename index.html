@@ -154,6 +154,11 @@
         .detail-select { background: #202124; border: 1px solid var(--divider); color: var(--text-primary); border-radius: 4px; padding: 4px; font-size: 0.9rem; }
         
         .stage-control-row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; border-top: 1px dashed var(--divider); padding-top: 8px; }
+        @media (max-width: 600px) {
+            .stage-control-row { flex-direction: column; align-items: stretch; gap: 10px; }
+            .stage-control-row .status-btn { flex: 1; white-space: nowrap; padding: 9px 0; font-size: 0.95rem; }
+            .stage-control-row span[id^="stage-tax-val"] { white-space: nowrap; font-size: 0.85rem !important; }
+        }
         .status-btn { background: transparent; border: 1px solid var(--text-secondary); color: var(--text-secondary); padding: 5px 10px; border-radius: 12px; font-size: 0.85rem; cursor: pointer; transition: all 0.2s; font-weight: 500; }
         .status-btn.active { border-color: transparent; color: #202124; font-weight: bold; }
         
