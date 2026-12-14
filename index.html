@@ -543,6 +543,13 @@
             return `<select class="detail-input" style="flex:1; min-width:0; font-size:0.9rem; padding:8px;" onchange="updateStageField('${sid}','vendor',this.value)">${opts}</select>`;
         }
 
+        const VENDOR_CAT_COLORS = ['#8ab4f8','#64ffda','#f28b82','#fcad70','#fdd663','#81c995','#c58af9','#f8bbd0','#80deea','#dce775','#ffab91','#9fa8da','#b39ddb','#80cbc4','#fff59d','#ce93d8','#90caf9','#c5e1a5'];
+        function vendorCategoryColor(cat) {
+            const stageCats = vendorStageCategories();
+            let idx = stageCats.indexOf(cat);
+            if (idx < 0) { let h = 0; for (const ch of String(cat)) h = (h * 31 + ch.codePointAt(0)) >>> 0; idx = h; }
+            return VENDOR_CAT_COLORS[idx % VENDOR_CAT_COLORS.length];
+        }
         function toggleVendorCategory(cat) {
             vendorExpandedState[cat] = !vendorExpandedState[cat];
             renderVendorPage();
@@ -564,7 +571,8 @@
             const renderGroup = (cat, list) => {
                 if (list.length === 0) return;
                 const expanded = !!vendorExpandedState[cat];
-                html += `<div class="general-accordion-header ${expanded ? '' : 'collapsed'}" style="border-left:5px solid var(--blue); color:var(--blue);" onclick="toggleVendorCategory(decodeURIComponent('${encodeURIComponent(cat)}'))">${safe(cat)}（${list.length}）</div>`;
+                const catColor = vendorCategoryColor(cat);
+                html += `<div class="general-accordion-header ${expanded ? '' : 'collapsed'}" style="border-left:5px solid ${catColor}; color:${catColor};" onclick="toggleVendorCategory(decodeURIComponent('${encodeURIComponent(cat)}'))">${safe(cat)}（${list.length}）</div>`;
                 html += `<div class="pay-accordion-content ${expanded ? '' : 'hidden'}">` + list.map(vendorCardHtml).join('') + `</div>`;
             };
             cats.forEach(cat => renderGroup(cat, vendors.filter(v => v.category === cat)));
