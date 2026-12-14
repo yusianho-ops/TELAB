@@ -449,6 +449,7 @@
 
         let designProjects = [], engProjects = [], sopTemplates = { design: [], engineering: [] }, vendors = [];
         let editingVendorId = null;
+        let vendorExpandedState = {};
         let currentType = '', currentId = '', calDate = new Date(), addModeType = '', tempPhotoData = '', currentPaymentTab = 'design', currentSOPTab = 'design';
         let draggedItem = null, touchDragSrcIndex = null, tempPhotoFile = null;
         let isEditMode = false;
@@ -542,30 +543,32 @@
             return `<select class="detail-input" style="flex:1; min-width:0; font-size:0.9rem; padding:8px;" onchange="updateStageField('${sid}','vendor',this.value)">${opts}</select>`;
         }
 
+        function toggleVendorCategory(cat) {
+            vendorExpandedState[cat] = !vendorExpandedState[cat];
+            renderVendorPage();
+        }
+        function vendorCardHtml(v) {
+            const bankLine = [v.bank, v.branch, v.bankCode ? '代碼 ' + v.bankCode : ''].filter(Boolean).join(' ');
+            return `<div class="vendor-card" onclick="openVendorModal('${v.id}')">
+                        <div class="vendor-company">${safe(v.company || '')}</div>
+                        <div class="vendor-meta">${v.contact ? '負責人：' + safe(v.contact) + '<br>' : ''}${bankLine ? safe(bankLine) + '<br>' : ''}${v.account ? '帳號：' + safe(v.account) : ''}</div>
+                    </div>`;
+        }
         function renderVendorPage() {
             const c = document.getElementById('vendor-list-container');
             if (!c) return;
             if (vendors.length === 0) { c.innerHTML = '<div style="text-align:center;color:#666;margin-top:30px">尚無廠商資料，點右下角 + 新增</div>'; return; }
             const stageCats = vendorStageCategories();
-            const cats = [...stageCats, ...vendors.map(v => v.category).filter(x => x && !stageCats.includes(x))];
+            const cats = [...new Set([...stageCats, ...vendors.map(v => v.category).filter(x => x && !stageCats.includes(x))])];
             let html = '';
-            [...new Set(cats)].forEach(cat => {
-                const list = vendors.filter(v => v.category === cat);
+            const renderGroup = (cat, list) => {
                 if (list.length === 0) return;
-                html += `<div class="vendor-cat-title">${safe(cat)}（${list.length}）</div>`;
-                list.forEach(v => {
-                    const bankLine = [v.bank, v.branch, v.bankCode ? '代碼 ' + v.bankCode : ''].filter(Boolean).join(' ');
-                    html += `<div class="vendor-card" onclick="openVendorModal('${v.id}')">
-                        <div class="vendor-company">${safe(v.company || '')}</div>
-                        <div class="vendor-meta">${v.contact ? '負責人：' + safe(v.contact) + '<br>' : ''}${bankLine ? safe(bankLine) + '<br>' : ''}${v.account ? '帳號：' + safe(v.account) : ''}</div>
-                    </div>`;
-                });
-            });
-            const uncategorized = vendors.filter(v => !v.category);
-            if (uncategorized.length) {
-                html += `<div class="vendor-cat-title">未分類（${uncategorized.length}）</div>`;
-                uncategorized.forEach(v => { html += `<div class="vendor-card" onclick="openVendorModal('${v.id}')"><div class="vendor-company">${safe(v.company || '')}</div></div>`; });
-            }
+                const expanded = !!vendorExpandedState[cat];
+                html += `<div class="general-accordion-header ${expanded ? '' : 'collapsed'}" style="border-left:5px solid var(--blue); color:var(--blue);" onclick="toggleVendorCategory(decodeURIComponent('${encodeURIComponent(cat)}'))">${safe(cat)}（${list.length}）</div>`;
+                html += `<div class="pay-accordion-content ${expanded ? '' : 'hidden'}">` + list.map(vendorCardHtml).join('') + `</div>`;
+            };
+            cats.forEach(cat => renderGroup(cat, vendors.filter(v => v.category === cat)));
+            renderGroup('未分類', vendors.filter(v => !v.category));
             c.innerHTML = html;
         }
 
