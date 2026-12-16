@@ -599,12 +599,31 @@
             document.getElementById('vendor-modal').style.display = 'flex';
         }
         function closeVendorModal() { document.getElementById('vendor-modal').style.display = 'none'; editingVendorId = null; }
+        function findVendorRenameTargets(projects, oldCategory, oldCompany) {
+            const targets = [];
+            (projects || []).forEach(proj => {
+                if (!proj.stages) return;
+                const sids = Object.keys(proj.stages).filter(sid => {
+                    const st = proj.stages[sid];
+                    if (!st || st.vendor !== oldCompany) return false;
+                    const sName = st.name ? st.name : STAGES_ENG_DEF[sid];
+                    return sName === oldCategory;
+                });
+                if (sids.length) targets.push({ id: proj.id, name: proj.name || '', sids });
+            });
+            return targets;
+        }
         async function saveVendor() {
             const sel = document.getElementById('v-category');
             const category = sel.value === '__custom' ? document.getElementById('v-category-custom').value.trim() : sel.value;
             const company = document.getElementById('v-company').value.trim();
             if (!category) return alert('請選擇或輸入廠商類別');
             if (!company) return alert('請輸入廠商公司名稱');
+            const oldVendor = editingVendorId ? vendors.find(x => x.id === editingVendorId) : null;
+            const renamed = !!(oldVendor && oldVendor.company && oldVendor.company !== company);
+            if (renamed && vendors.some(x => x.id !== editingVendorId && x.category === category && x.company === company)) {
+                return alert('「' + category + '」已有同名廠商「' + company + '」，請換一個名稱，避免下拉選單分不清。');
+            }
             const data = {
                 category, company,
                 contact: document.getElementById('v-contact').value.trim(),
@@ -617,6 +636,24 @@
                 if (editingVendorId) await db.collection('vendors').doc(editingVendorId).update(data);
                 else await db.collection('vendors').add({ ...data, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
                 closeVendorModal();
+                if (renamed) {
+                    const targets = findVendorRenameTargets(engProjects, oldVendor.category, oldVendor.company);
+                    let stageCount = 0;
+                    const failed = [];
+                    for (const t of targets) {
+                        const updates = {};
+                        t.sids.forEach(sid => { updates['stages.' + sid + '.vendor'] = company; });
+                        try {
+                            await db.collection('eng_projects').doc(t.id).update(updates);
+                            const proj = engProjects.find(x => x.id === t.id);
+                            if (proj) t.sids.forEach(sid => { if (proj.stages[sid]) proj.stages[sid].vendor = company; });
+                            stageCount += t.sids.length;
+                        } catch (e) { failed.push(t.name || t.id); }
+                    }
+                    let msg = '廠商名稱已更新為「' + company + '」，同步更新 ' + (targets.length - failed.length) + ' 個案件、' + stageCount + ' 個工程階段。';
+                    if (failed.length) msg += '\n以下案件同步失敗，請再試一次改名或手動更新：' + failed.join('、');
+                    alert(msg);
+                }
             } catch (e) { alert('儲存失敗: ' + e.message); }
         }
         async function deleteVendor() {
